@@ -33,6 +33,7 @@ import com.github.brotherprint.model.*
 import com.github.brotherprint.pcl.PclDriver
 import com.github.brotherprint.renderer.DocumentRenderer
 import com.github.brotherprint.renderer.MonochromeConverter
+import com.github.brotherprint.renderer.WebPageConverter
 import com.github.brotherprint.usb.PrinterConnectionState
 import com.github.brotherprint.usb.UsbPrinterManager
 import kotlinx.coroutines.Dispatchers
@@ -50,15 +51,13 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var usbPrinterManager: UsbPrinterManager
     private val incomingUriState = mutableStateOf<Uri?>(null)
+    private val incomingUrlState = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         usbPrinterManager = UsbPrinterManager(this)
 
-        // Handle file passed via Share or Open With on launch
-        extractUriFromIntent(intent)?.let {
-            incomingUriState.value = it
-        }
+        handleIncomingIntent(intent)
 
         setContent {
             MaterialTheme {
@@ -79,6 +78,11 @@ class MainActivity : ComponentActivity() {
                 var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
                 var isRenderingPreview by remember { mutableStateOf(false) }
                 var previewError by remember { mutableStateOf<String?>(null) }
+
+                // Web Page Loading State
+                var showUrlDialog by remember { mutableStateOf(false) }
+                var urlInputText by remember { mutableStateOf("") }
+                var isConvertingWeb by remember { mutableStateOf(false) }
 
                 // Page Range Selection State
                 var pageRangeMode by remember { mutableStateOf(PageRangeMode.ALL) }
@@ -107,7 +111,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Ingestion helper
+                // Ingestion helper for files
                 fun ingestUri(uri: Uri) {
                     scope.launch {
                         val name = getFileName(context, uri)
@@ -135,7 +139,32 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // In-App File Picker Launcher
+                // Ingestion helper for web URLs
+                fun ingestUrl(url: String) {
+                    scope.launch {
+                        isConvertingWeb = true
+                        previewError = null
+                        val target = File(context.cacheDir, "temp_doc.pdf")
+                        val result = WebPageConverter.convertUrlToPdf(context, url, target)
+                        isConvertingWeb = false
+
+                        if (result.isSuccess) {
+                            documentFile = target
+                            val cleanName = url.removePrefix("https://").removePrefix("http://").take(30)
+                            documentName = "Web: $cleanName"
+                            isPdf = true
+                            currentPageIndex = 0
+                            pageRangeMode = PageRangeMode.ALL
+                            customRangeText = ""
+                            previewError = null
+                            documentPrintResult = null
+                        } else {
+                            previewError = "Failed to load webpage: ${result.exceptionOrNull()?.message}"
+                        }
+                    }
+                }
+
+                // File Picker Launcher
                 val filePickerLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.OpenDocument()
                 ) { uri: Uri? ->
@@ -148,6 +177,15 @@ class MainActivity : ComponentActivity() {
                     sharedUri?.let {
                         ingestUri(it)
                         incomingUriState.value = null
+                    }
+                }
+
+                // Watch for shared incoming URLs from browsers
+                val sharedUrl by incomingUrlState
+                LaunchedEffect(sharedUrl) {
+                    sharedUrl?.let {
+                        ingestUrl(it)
+                        incomingUrlState.value = null
                     }
                 }
 
@@ -184,6 +222,44 @@ class MainActivity : ComponentActivity() {
                             isRenderingPreview = false
                         }
                     }
+                }
+
+                // URL Input Dialog
+                if (showUrlDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showUrlDialog = false },
+                        title = { Text("Print Web Page") },
+                        text = {
+                            Column {
+                                Text("Enter the full URL of the webpage you wish to print:", fontSize = 14.sp)
+                                Spacer(modifier = Modifier.height(8.dp))
+                                OutlinedTextField(
+                                    value = urlInputText,
+                                    onValueChange = { urlInputText = it },
+                                    label = { Text("https://example.com") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            Button(
+                                onClick = {
+                                    if (urlInputText.isNotBlank()) {
+                                        showUrlDialog = false
+                                        ingestUrl(urlInputText.trim())
+                                    }
+                                }
+                            ) {
+                                Text("Load Page")
+                            }
+                        },
+                        dismissButton = {
+                            OutlinedButton(onClick = { showUrlDialog = false }) {
+                                Text("Cancel")
+                            }
+                        }
+                    )
                 }
 
                 Surface(
@@ -240,13 +316,33 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier.padding(16.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Button(
-                                    onClick = {
-                                        filePickerLauncher.launch(arrayOf("application/pdf", "text/plain"))
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
+                                // Action Buttons (Choose File vs Web URL)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Text(if (documentFile == null) "Select Document (PDF or TXT)" else "Change Document")
+                                    Button(
+                                        onClick = {
+                                            filePickerLauncher.launch(arrayOf("application/pdf", "text/plain"))
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(if (documentFile == null) "Select File" else "Change File", fontSize = 13.sp)
+                                    }
+
+                                    OutlinedButton(
+                                        onClick = { showUrlDialog = true },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("Print Webpage", fontSize = 13.sp)
+                                    }
+                                }
+
+                                if (isConvertingWeb) {
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text("Formatting web page for printing...", fontSize = 13.sp)
                                 }
 
                                 documentName?.let { name ->
@@ -568,9 +664,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        extractUriFromIntent(intent)?.let {
-            incomingUriState.value = it
-        }
+        handleIncomingIntent(intent)
     }
 
     override fun onStart() {
@@ -581,6 +675,29 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         usbPrinterManager.unregister()
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+
+        // 1. Check for shared URL text from browsers
+        if (intent.action == Intent.ACTION_SEND) {
+            val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+            if (!text.isNullOrBlank()) {
+                val foundUrl = text.split("\\s+".toRegex()).firstOrNull {
+                    it.startsWith("http://") || it.startsWith("https://")
+                }
+                if (foundUrl != null) {
+                    incomingUrlState.value = foundUrl
+                    return
+                }
+            }
+        }
+
+        // 2. Check for shared File URI
+        extractUriFromIntent(intent)?.let {
+            incomingUriState.value = it
+        }
     }
 
     private fun extractUriFromIntent(intent: Intent?): Uri? {
