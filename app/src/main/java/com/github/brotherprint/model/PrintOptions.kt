@@ -27,10 +27,17 @@ enum class PrintResolution(val dpi: Int, val displayName: String) {
     DPI_600(600, "600 DPI (High Quality)")
 }
 
+enum class DuplexMode(val displayName: String, val pclCode: Int) {
+    SIMPLEX("1-Sided", 0),
+    DUPLEX_LONG_EDGE("2-Sided (Long)", 1),
+    DUPLEX_SHORT_EDGE("2-Sided (Short)", 2)
+}
+
 data class PrintSettings(
     val paperSize: PaperSize = PaperSize.LETTER,
     val orientation: PageOrientation = PageOrientation.AUTO,
     val scalePolicy: ScalePolicy = ScalePolicy.FIT_PAGE,
     val resolution: PrintResolution = PrintResolution.DPI_300,
+    val duplex: DuplexMode = DuplexMode.SIMPLEX,
     val copies: Int = 1
 )

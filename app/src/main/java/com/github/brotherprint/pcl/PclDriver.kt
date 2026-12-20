@@ -12,7 +12,7 @@ object PclDriver {
     private const val UEL = "\u001B%-12345X"
 
     /**
-     * Creates the PJL & PCL job initialization header.
+     * Creates the PJL & PCL job initialization header with duplexing and copies.
      */
     fun generateJobHeader(settings: PrintSettings): ByteArray {
         val paperCode = when (settings.paperSize) {
@@ -26,11 +26,13 @@ object PclDriver {
             append("@PJL\r\n")
             append("@PJL SET COPIES = ${settings.copies}\r\n")
             append("@PJL ENTER LANGUAGE = PCL\r\n")
-            append("${ESC}E")                       // PCL Reset
-            append("${ESC}&l${paperCode}A")          // Set Paper Size
-            append("${ESC}&l0O")                     // Portrait physical feed
-            append("${ESC}&l0E")                     // Top margin = 0 lines
-            append("${ESC}*t${settings.resolution.dpi}R") // Graphics DPI (300 or 600)
+            append("${ESC}E")                              // PCL Reset
+            append("${ESC}&l${paperCode}A")                 // Set Paper Size
+            append("${ESC}&l0O")                            // Portrait physical feed
+            append("${ESC}&l0E")                            // Top margin = 0 lines
+            append("${ESC}&l${settings.duplex.pclCode}S")   // Duplex Mode: 0=Simplex, 1=Long Edge, 2=Short Edge
+            append("${ESC}&l${settings.copies}X")           // PCL Copies
+            append("${ESC}*t${settings.resolution.dpi}R")   // Graphics DPI (300 or 600)
         }
         return header.toByteArray(Charsets.US_ASCII)
     }

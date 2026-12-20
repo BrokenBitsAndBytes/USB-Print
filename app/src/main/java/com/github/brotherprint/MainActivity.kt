@@ -165,7 +165,7 @@ class MainActivity : ComponentActivity() {
 
                         Spacer(modifier = Modifier.height(16.dp))
 
-                        // USB Hardware Status Card
+                        // Centered USB Status Card
                         UsbStatusCard(
                             state = connectionState,
                             isPrintingTest = isPrintingTest,
@@ -274,6 +274,66 @@ class MainActivity : ComponentActivity() {
                                                 label = { Text(size.name, fontSize = 12.sp) },
                                                 colors = chipColors
                                             )
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.height(8.dp))
+
+                                    // Duplex Options (Sides)
+                                    Text("Sides (Duplex)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceEvenly
+                                    ) {
+                                        DuplexMode.entries.forEach { mode ->
+                                            FilterChip(
+                                                selected = printSettings.duplex == mode,
+                                                onClick = { printSettings = printSettings.copy(duplex = mode) },
+                                                label = { Text(mode.displayName, fontSize = 12.sp) },
+                                                colors = chipColors
+                                            )
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.height(8.dp))
+
+                                    // Copies Stepper
+                                    Text("Copies", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                if (printSettings.copies > 1) {
+                                                    printSettings = printSettings.copy(copies = printSettings.copies - 1)
+                                                }
+                                            },
+                                            enabled = printSettings.copies > 1 && !isPrintingDocument
+                                        ) {
+                                            Text("−", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                        }
+
+                                        Spacer(modifier = Modifier.width(20.dp))
+
+                                        Text(
+                                            text = "${printSettings.copies}",
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+
+                                        Spacer(modifier = Modifier.width(20.dp))
+
+                                        OutlinedButton(
+                                            onClick = {
+                                                if (printSettings.copies < 99) {
+                                                    printSettings = printSettings.copy(copies = printSettings.copies + 1)
+                                                }
+                                            },
+                                            enabled = printSettings.copies < 99 && !isPrintingDocument
+                                        ) {
+                                            Text("+", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
 
@@ -391,8 +451,9 @@ class MainActivity : ComponentActivity() {
                                                 containerColor = MaterialTheme.colorScheme.primary
                                             )
                                         ) {
+                                            val copyText = if (printSettings.copies > 1) " × ${printSettings.copies}" else ""
                                             Text(
-                                                text = if (isConnected) "Print Document ($totalPages pages)" else "Connect Printer to Print",
+                                                text = if (isConnected) "Print Document ($totalPages pages$copyText)" else "Connect Printer to Print",
                                                 fontSize = 15.sp,
                                                 fontWeight = FontWeight.SemiBold
                                             )
@@ -445,7 +506,7 @@ class MainActivity : ComponentActivity() {
         onProgress: (current: Int, total: Int) -> Unit
     ): Result<Unit> = withContext(Dispatchers.IO) {
         try {
-            // 1. Send Job Initialization Header
+            // 1. Send Job Initialization Header (includes Duplex & Copies)
             val header = PclDriver.generateJobHeader(settings)
             val headerResult = usbPrinterManager.sendData(header)
             if (headerResult.isFailure) return@withContext headerResult
@@ -455,7 +516,6 @@ class MainActivity : ComponentActivity() {
                 for (pageIndex in 0 until pagesCount) {
                     onProgress(pageIndex + 1, pagesCount)
 
-                    // Render at high-resolution print DPI
                     val bitmap = DocumentRenderer.renderPdfPage(
                         file = file,
                         pageIndex = pageIndex,
@@ -523,7 +583,9 @@ fun UsbStatusCard(
         )
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             when (state) {
