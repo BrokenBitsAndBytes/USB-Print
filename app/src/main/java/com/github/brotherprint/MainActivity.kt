@@ -28,7 +28,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.brotherprint.model.*
+import com.github.brotherprint.pcl.PclDriver
 import com.github.brotherprint.renderer.DocumentRenderer
+import com.github.brotherprint.renderer.MonochromeConverter
 import com.github.brotherprint.usb.PrinterConnectionState
 import com.github.brotherprint.usb.UsbPrinterManager
 import kotlinx.coroutines.Dispatchers
@@ -50,10 +52,11 @@ class MainActivity : ComponentActivity() {
                 val scope = rememberCoroutineScope()
                 val context = LocalContext.current
 
-                var isPrinting by remember { mutableStateOf(false) }
-                var printResult by remember { mutableStateOf<String?>(null) }
+                // Test Print State
+                var isPrintingTest by remember { mutableStateOf(false) }
+                var testPrintResult by remember { mutableStateOf<String?>(null) }
 
-                // Document & Preview State
+                // Document State
                 var documentFile by remember { mutableStateOf<File?>(null) }
                 var documentName by remember { mutableStateOf<String?>(null) }
                 var isPdf by remember { mutableStateOf(false) }
@@ -63,10 +66,14 @@ class MainActivity : ComponentActivity() {
                 var isRenderingPreview by remember { mutableStateOf(false) }
                 var previewError by remember { mutableStateOf<String?>(null) }
 
+                // Document Print Pipeline State
+                var isPrintingDocument by remember { mutableStateOf(false) }
+                var documentPrintProgress by remember { mutableStateOf<String?>(null) }
+                var documentPrintResult by remember { mutableStateOf<String?>(null) }
+
                 // Print Settings State
                 var printSettings by remember { mutableStateOf(PrintSettings()) }
 
-                // High-contrast chip colors (Selected = Solid primary purple with white text)
                 val chipColors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = MaterialTheme.colorScheme.primary,
                     selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
@@ -74,7 +81,6 @@ class MainActivity : ComponentActivity() {
                     labelColor = MaterialTheme.colorScheme.onSurface
                 )
 
-                // File Picker Launcher
                 val filePickerLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.OpenDocument()
                 ) { uri: Uri? ->
@@ -99,11 +105,12 @@ class MainActivity : ComponentActivity() {
                             isPdf = isPdfDoc
                             currentPageIndex = 0
                             previewError = null
+                            documentPrintResult = null
                         }
                     }
                 }
 
-                // Re-render Preview whenever document or settings change
+                // Re-render preview on document or settings change
                 LaunchedEffect(documentFile, currentPageIndex, printSettings) {
                     val file = documentFile ?: return@LaunchedEffect
                     isRenderingPreview = true
@@ -161,17 +168,17 @@ class MainActivity : ComponentActivity() {
                         // USB Hardware Status Card
                         UsbStatusCard(
                             state = connectionState,
-                            isPrinting = isPrinting,
-                            printResult = printResult,
-                            onScanClick = { usbPrinterManager.scanForPrinter() },
+                            isPrintingTest = isPrintingTest,
+                            testPrintResult = testPrintResult,
+                            onFindPrinterClick = { usbPrinterManager.scanForPrinter() },
                             onRequestPermissionClick = { usbPrinterManager.requestPermission() },
                             onPrintTestClick = {
                                 scope.launch {
-                                    isPrinting = true
-                                    printResult = null
+                                    isPrintingTest = true
+                                    testPrintResult = null
                                     val result = usbPrinterManager.printTestPage()
-                                    isPrinting = false
-                                    printResult = if (result.isSuccess) {
+                                    isPrintingTest = false
+                                    testPrintResult = if (result.isSuccess) {
                                         "Test page sent!"
                                     } else {
                                         "Error: ${result.exceptionOrNull()?.message}"
@@ -310,7 +317,7 @@ class MainActivity : ComponentActivity() {
                                     ) {
                                         OutlinedButton(
                                             onClick = { if (currentPageIndex > 0) currentPageIndex-- },
-                                            enabled = currentPageIndex > 0
+                                            enabled = currentPageIndex > 0 && !isPrintingDocument
                                         ) {
                                             Text("◀")
                                         }
@@ -327,10 +334,80 @@ class MainActivity : ComponentActivity() {
 
                                         OutlinedButton(
                                             onClick = { if (currentPageIndex < totalPages - 1) currentPageIndex++ },
-                                            enabled = currentPageIndex < totalPages - 1
+                                            enabled = currentPageIndex < totalPages - 1 && !isPrintingDocument
                                         ) {
                                             Text("▶")
                                         }
+                                    }
+
+                                    Spacer(modifier = Modifier.height(16.dp))
+
+                                    // Main Print Document Action
+                                    val isConnected = connectionState is PrinterConnectionState.Connected
+
+                                    if (isPrintingDocument) {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            modifier = Modifier.padding(vertical = 8.dp)
+                                        ) {
+                                            CircularProgressIndicator(modifier = Modifier.size(36.dp))
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                            Text(
+                                                text = documentPrintProgress ?: "Streaming to printer...",
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        }
+                                    } else {
+                                        Button(
+                                            onClick = {
+                                                val fileToPrint = documentFile ?: return@Button
+                                                scope.launch {
+                                                    isPrintingDocument = true
+                                                    documentPrintResult = null
+
+                                                    val result = printFullDocument(
+                                                        file = fileToPrint,
+                                                        isPdf = isPdf,
+                                                        settings = printSettings,
+                                                        pagesCount = totalPages,
+                                                        onProgress = { current, total ->
+                                                            documentPrintProgress = "Streaming page $current of $total to printer..."
+                                                        }
+                                                    )
+
+                                                    isPrintingDocument = false
+                                                    documentPrintProgress = null
+                                                    documentPrintResult = if (result.isSuccess) {
+                                                        "Document sent! Check printer output."
+                                                    } else {
+                                                        "Print failed: ${result.exceptionOrNull()?.message}"
+                                                    }
+                                                }
+                                            },
+                                            enabled = isConnected,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = MaterialTheme.colorScheme.primary
+                                            )
+                                        ) {
+                                            Text(
+                                                text = if (isConnected) "Print Document ($totalPages pages)" else "Connect Printer to Print",
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
+
+                                    documentPrintResult?.let { msg ->
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Text(
+                                            text = msg,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = if (msg.contains("sent")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                                            textAlign = TextAlign.Center
+                                        )
                                     }
                                 }
                             }
@@ -360,6 +437,60 @@ class MainActivity : ComponentActivity() {
         usbPrinterManager.unregister()
     }
 
+    private suspend fun printFullDocument(
+        file: File,
+        isPdf: Boolean,
+        settings: PrintSettings,
+        pagesCount: Int,
+        onProgress: (current: Int, total: Int) -> Unit
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            // 1. Send Job Initialization Header
+            val header = PclDriver.generateJobHeader(settings)
+            val headerResult = usbPrinterManager.sendData(header)
+            if (headerResult.isFailure) return@withContext headerResult
+
+            // 2. Stream Page by Page
+            if (isPdf) {
+                for (pageIndex in 0 until pagesCount) {
+                    onProgress(pageIndex + 1, pagesCount)
+
+                    // Render at high-resolution print DPI
+                    val bitmap = DocumentRenderer.renderPdfPage(
+                        file = file,
+                        pageIndex = pageIndex,
+                        settings = settings,
+                        previewMode = false
+                    )
+
+                    val monoPage = MonochromeConverter.toMonochrome1Bit(bitmap)
+                    val rasterData = PclDriver.generatePageRaster(monoPage)
+
+                    val pageResult = usbPrinterManager.sendData(rasterData)
+                    if (pageResult.isFailure) return@withContext pageResult
+                }
+            } else {
+                val text = file.readText()
+                val pages = DocumentRenderer.renderTextToPages(text, settings)
+                for ((index, bitmap) in pages.withIndex()) {
+                    onProgress(index + 1, pages.size)
+
+                    val monoPage = MonochromeConverter.toMonochrome1Bit(bitmap)
+                    val rasterData = PclDriver.generatePageRaster(monoPage)
+
+                    val pageResult = usbPrinterManager.sendData(rasterData)
+                    if (pageResult.isFailure) return@withContext pageResult
+                }
+            }
+
+            // 3. Send Job Footer
+            val footer = PclDriver.generateJobFooter()
+            usbPrinterManager.sendData(footer)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     private fun getFileName(context: Context, uri: Uri): String {
         var name = "Document"
         val cursor = context.contentResolver.query(uri, null, null, null, null)
@@ -378,9 +509,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun UsbStatusCard(
     state: PrinterConnectionState,
-    isPrinting: Boolean,
-    printResult: String?,
-    onScanClick: () -> Unit,
+    isPrintingTest: Boolean,
+    testPrintResult: String?,
+    onFindPrinterClick: () -> Unit,
     onRequestPermissionClick: () -> Unit,
     onPrintTestClick: () -> Unit
 ) {
@@ -399,9 +530,9 @@ fun UsbStatusCard(
                 is PrinterConnectionState.Disconnected -> {
                     Text("🔴 Disconnected", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text("Connect your Brother HL-5340D via USB OTG.", fontSize = 13.sp, textAlign = TextAlign.Center)
+                    Text("Connect a supported printer via USB cable.", fontSize = 13.sp, textAlign = TextAlign.Center)
                     Spacer(modifier = Modifier.height(8.dp))
-                    Button(onClick = onScanClick) { Text("Scan") }
+                    Button(onClick = onFindPrinterClick) { Text("Find Printer") }
                 }
 
                 is PrinterConnectionState.DeviceDetected -> {
@@ -428,7 +559,7 @@ fun UsbStatusCard(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    if (isPrinting) {
+                    if (isPrintingTest) {
                         CircularProgressIndicator(modifier = Modifier.size(28.dp))
                     } else {
                         OutlinedButton(onClick = onPrintTestClick) {
@@ -436,7 +567,7 @@ fun UsbStatusCard(
                         }
                     }
 
-                    printResult?.let { msg ->
+                    testPrintResult?.let { msg ->
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = msg,
@@ -450,7 +581,7 @@ fun UsbStatusCard(
                     Text("❌ Connection Error", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                     Text(state.message, fontSize = 13.sp)
                     Spacer(modifier = Modifier.height(8.dp))
-                    Button(onClick = onScanClick) { Text("Retry") }
+                    Button(onClick = onFindPrinterClick) { Text("Find Printer") }
                 }
             }
         }
