@@ -9,7 +9,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -35,6 +34,7 @@ import com.github.brotherprint.usb.UsbPrinterManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 class MainActivity : ComponentActivity() {
 
@@ -54,54 +54,84 @@ class MainActivity : ComponentActivity() {
                 var printResult by remember { mutableStateOf<String?>(null) }
 
                 // Document & Preview State
-                var selectedUri by remember { mutableStateOf<Uri?>(null) }
+                var documentFile by remember { mutableStateOf<File?>(null) }
                 var documentName by remember { mutableStateOf<String?>(null) }
                 var isPdf by remember { mutableStateOf(false) }
                 var totalPages by remember { mutableIntStateOf(1) }
                 var currentPageIndex by remember { mutableIntStateOf(0) }
                 var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
                 var isRenderingPreview by remember { mutableStateOf(false) }
+                var previewError by remember { mutableStateOf<String?>(null) }
 
                 // Print Settings State
                 var printSettings by remember { mutableStateOf(PrintSettings()) }
 
-                // File Picker Launcher (PDF & Plain Text)
+                // High-contrast chip colors (Selected = Solid primary purple with white text)
+                val chipColors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    labelColor = MaterialTheme.colorScheme.onSurface
+                )
+
+                // File Picker Launcher
                 val filePickerLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.OpenDocument()
                 ) { uri: Uri? ->
                     uri?.let {
-                        selectedUri = it
-                        documentName = getFileName(context, it)
-                        isPdf = documentName?.endsWith(".pdf", ignoreCase = true) == true ||
-                                context.contentResolver.getType(it) == "application/pdf"
-                        currentPageIndex = 0
+                        scope.launch {
+                            val name = getFileName(context, it)
+                            val isPdfDoc = name.endsWith(".pdf", ignoreCase = true) ||
+                                    context.contentResolver.getType(it) == "application/pdf"
+
+                            val cachedFile = withContext(Dispatchers.IO) {
+                                val target = File(context.cacheDir, if (isPdfDoc) "temp_doc.pdf" else "temp_doc.txt")
+                                context.contentResolver.openInputStream(it)?.use { input ->
+                                    target.outputStream().use { output ->
+                                        input.copyTo(output)
+                                    }
+                                }
+                                target
+                            }
+
+                            documentFile = cachedFile
+                            documentName = name
+                            isPdf = isPdfDoc
+                            currentPageIndex = 0
+                            previewError = null
+                        }
                     }
                 }
 
                 // Re-render Preview whenever document or settings change
-                LaunchedEffect(selectedUri, currentPageIndex, printSettings) {
-                    val uri = selectedUri ?: return@LaunchedEffect
+                LaunchedEffect(documentFile, currentPageIndex, printSettings) {
+                    val file = documentFile ?: return@LaunchedEffect
                     isRenderingPreview = true
+                    previewError = null
 
                     withContext(Dispatchers.IO) {
                         try {
                             if (isPdf) {
-                                context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
-                                    totalPages = DocumentRenderer.getPdfPageCount(pfd)
-                                    val safeIndex = currentPageIndex.coerceIn(0, (totalPages - 1).coerceAtLeast(0))
-                                    previewBitmap = DocumentRenderer.renderPdfPage(pfd, safeIndex, printSettings)
-                                }
+                                val count = DocumentRenderer.getPdfPageCount(file)
+                                totalPages = count
+                                val safeIndex = currentPageIndex.coerceIn(0, (count - 1).coerceAtLeast(0))
+                                val bmp = DocumentRenderer.renderPdfPage(
+                                    file = file,
+                                    pageIndex = safeIndex,
+                                    settings = printSettings,
+                                    previewMode = true
+                                )
+                                previewBitmap = bmp
                             } else {
-                                context.contentResolver.openInputStream(uri)?.use { stream ->
-                                    val text = stream.bufferedReader().use { it.readText() }
-                                    val pages = DocumentRenderer.renderTextToPages(text, printSettings)
-                                    totalPages = pages.size
-                                    val safeIndex = currentPageIndex.coerceIn(0, (totalPages - 1).coerceAtLeast(0))
-                                    previewBitmap = pages.getOrNull(safeIndex)
-                                }
+                                val text = file.readText()
+                                val pages = DocumentRenderer.renderTextToPages(text, printSettings)
+                                totalPages = pages.size
+                                val safeIndex = currentPageIndex.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
+                                previewBitmap = pages.getOrNull(safeIndex)
                             }
-                        } catch (_: Exception) {
+                        } catch (e: Exception) {
                             previewBitmap = null
+                            previewError = "Preview failed: ${e.localizedMessage ?: e.message}"
                         } finally {
                             isRenderingPreview = false
                         }
@@ -168,7 +198,7 @@ class MainActivity : ComponentActivity() {
                                     },
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text(if (selectedUri == null) "Select Document (PDF or TXT)" else "Change Document")
+                                    Text(if (documentFile == null) "Select Document (PDF or TXT)" else "Change Document")
                                 }
 
                                 documentName?.let { name ->
@@ -181,7 +211,7 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
 
-                                if (selectedUri != null) {
+                                if (documentFile != null) {
                                     Spacer(modifier = Modifier.height(16.dp))
 
                                     // Orientation Options
@@ -194,7 +224,8 @@ class MainActivity : ComponentActivity() {
                                             FilterChip(
                                                 selected = printSettings.orientation == orientation,
                                                 onClick = { printSettings = printSettings.copy(orientation = orientation) },
-                                                label = { Text(orientation.name.lowercase().replaceFirstChar { it.uppercase() }, fontSize = 12.sp) }
+                                                label = { Text(orientation.name.lowercase().replaceFirstChar { it.uppercase() }, fontSize = 12.sp) },
+                                                colors = chipColors
                                             )
                                         }
                                     }
@@ -210,12 +241,14 @@ class MainActivity : ComponentActivity() {
                                         FilterChip(
                                             selected = printSettings.scalePolicy == ScalePolicy.FIT_PAGE,
                                             onClick = { printSettings = printSettings.copy(scalePolicy = ScalePolicy.FIT_PAGE) },
-                                            label = { Text("Fit Page", fontSize = 12.sp) }
+                                            label = { Text("Fit Page", fontSize = 12.sp) },
+                                            colors = chipColors
                                         )
                                         FilterChip(
                                             selected = printSettings.scalePolicy == ScalePolicy.FILL_PAGE,
                                             onClick = { printSettings = printSettings.copy(scalePolicy = ScalePolicy.FILL_PAGE) },
-                                            label = { Text("Fill Paper", fontSize = 12.sp) }
+                                            label = { Text("Fill Paper", fontSize = 12.sp) },
+                                            colors = chipColors
                                         )
                                     }
 
@@ -231,19 +264,20 @@ class MainActivity : ComponentActivity() {
                                             FilterChip(
                                                 selected = printSettings.paperSize == size,
                                                 onClick = { printSettings = printSettings.copy(paperSize = size) },
-                                                label = { Text(size.name, fontSize = 12.sp) }
+                                                label = { Text(size.name, fontSize = 12.sp) },
+                                                colors = chipColors
                                             )
                                         }
                                     }
 
                                     Spacer(modifier = Modifier.height(16.dp))
 
-                                    // Live Document Preview
+                                    // Live Document Preview Box
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(320.dp)
-                                            .background(Color(0xFFEEEEEE), RoundedCornerShape(8.dp))
+                                            .height(340.dp)
+                                            .background(Color(0xFFE8E8E8), RoundedCornerShape(8.dp))
                                             .padding(12.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -257,7 +291,12 @@ class MainActivity : ComponentActivity() {
                                                 contentScale = ContentScale.Fit
                                             )
                                         } else {
-                                            Text("Preview unavailable", fontSize = 14.sp, color = Color.Gray)
+                                            Text(
+                                                text = previewError ?: "Preview unavailable",
+                                                fontSize = 13.sp,
+                                                color = Color.DarkGray,
+                                                textAlign = TextAlign.Center
+                                            )
                                         }
                                     }
 

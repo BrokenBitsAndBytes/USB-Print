@@ -9,59 +9,77 @@ import android.os.ParcelFileDescriptor
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import com.github.brotherprint.model.PrintResolution
 import com.github.brotherprint.model.PrintSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 
 object DocumentRenderer {
 
     /**
-     * Retrieves the total page count of a PDF file.
+     * Retrieves the total page count of a PDF from a local File.
      */
-    suspend fun getPdfPageCount(pfd: ParcelFileDescriptor): Int = withContext(Dispatchers.IO) {
-        PdfRenderer(pfd).use { renderer ->
-            renderer.pageCount
-        }
-    }
-
-    /**
-     * Renders a single PDF page into a high-res Bitmap transformed for physical paper.
-     */
-    suspend fun renderPdfPage(
-        pfd: ParcelFileDescriptor,
-        pageIndex: Int,
-        settings: PrintSettings
-    ): Bitmap = withContext(Dispatchers.IO) {
-        PdfRenderer(pfd).use { renderer ->
-            val page = renderer.openPage(pageIndex)
-            try {
-                val layout = PageGeometry.calculateLayout(
-                    sourceWidthPt = page.width.toFloat(),
-                    sourceHeightPt = page.height.toFloat(),
-                    settings = settings
-                )
-
-                val bitmap = Bitmap.createBitmap(
-                    layout.canvasWidthPx,
-                    layout.canvasHeightPx,
-                    Bitmap.Config.ARGB_8888
-                )
-
-                // Fill with white background
-                val canvas = Canvas(bitmap)
-                canvas.drawColor(Color.WHITE)
-
-                // Render page content through transformation matrix
-                page.render(bitmap, null, layout.transformMatrix, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-                bitmap
-            } finally {
-                page.close()
+    suspend fun getPdfPageCount(file: File): Int = withContext(Dispatchers.IO) {
+        ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+            PdfRenderer(pfd).use { renderer ->
+                renderer.pageCount
             }
         }
     }
 
     /**
-     * Converts a raw plain text string into paginated Bitmaps ready for printing.
+     * Renders a single PDF page into a Bitmap.
+     * Uses 150 DPI for snappy on-screen preview if previewMode is true.
+     */
+    suspend fun renderPdfPage(
+        file: File,
+        pageIndex: Int,
+        settings: PrintSettings,
+        previewMode: Boolean = false
+    ): Bitmap = withContext(Dispatchers.IO) {
+        ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+            PdfRenderer(pfd).use { renderer ->
+                val safeIndex = pageIndex.coerceIn(0, (renderer.pageCount - 1).coerceAtLeast(0))
+                val page = renderer.openPage(safeIndex)
+                try {
+                    val effectiveSettings = if (previewMode) {
+                        settings.copy(resolution = PrintResolution.DPI_300)
+                    } else {
+                        settings
+                    }
+
+                    val layout = PageGeometry.calculateLayout(
+                        sourceWidthPt = page.width.toFloat(),
+                        sourceHeightPt = page.height.toFloat(),
+                        settings = effectiveSettings
+                    )
+
+                    val bitmap = Bitmap.createBitmap(
+                        layout.canvasWidthPx,
+                        layout.canvasHeightPx,
+                        Bitmap.Config.ARGB_8888
+                    )
+
+                    val canvas = Canvas(bitmap)
+                    canvas.drawColor(Color.WHITE)
+
+                    page.render(
+                        bitmap,
+                        null,
+                        layout.transformMatrix,
+                        PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY
+                    )
+                    bitmap
+                } finally {
+                    page.close()
+                }
+            }
+        }
+    }
+
+    /**
+     * Converts raw text into paginated Bitmaps.
      */
     suspend fun renderTextToPages(
         text: String,
@@ -71,12 +89,10 @@ object DocumentRenderer {
         val paperWidthPx = (settings.paperSize.widthInches * dpi).toInt()
         val paperHeightPx = (settings.paperSize.heightInches * dpi).toInt()
 
-        // 0.5-inch margins
         val marginPx = (0.5f * dpi).toInt()
         val printableWidth = paperWidthPx - (marginPx * 2)
         val printableHeight = paperHeightPx - (marginPx * 2)
 
-        // 12pt monospace font
         val fontSizePx = (12.0f * (dpi / 72.0f))
         val textPaint = TextPaint().apply {
             isAntiAlias = true
@@ -110,7 +126,6 @@ object DocumentRenderer {
 
             canvas.save()
             canvas.translate(marginPx.toFloat(), (marginPx - startY).toFloat())
-            // Clip region to one page of text
             canvas.clipRect(0, startY, printableWidth, startY + printableHeight)
             staticLayout.draw(canvas)
             canvas.restore()
