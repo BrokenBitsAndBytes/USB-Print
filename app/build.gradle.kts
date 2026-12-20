@@ -1,3 +1,4 @@
+val milestone = 3
 val runNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
 
 plugins {
@@ -15,7 +16,7 @@ android {
         minSdk = 26
         targetSdk = 34
         versionCode = runNumber
-        versionName = "0.1.$runNumber"
+        versionName = "0.$milestone.$runNumber"
     }
 
     signingConfigs {
