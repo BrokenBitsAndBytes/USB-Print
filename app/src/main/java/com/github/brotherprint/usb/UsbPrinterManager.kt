@@ -13,9 +13,12 @@ import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import android.os.Build
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import java.io.IOException
 
 sealed class PrinterConnectionState {
     object Disconnected : PrinterConnectionState()
@@ -44,6 +47,7 @@ class UsbPrinterManager(private val context: Context) {
 
     private var currentConnection: UsbDeviceConnection? = null
     private var claimedInterface: UsbInterface? = null
+    private var currentEndpointOut: UsbEndpoint? = null
 
     private val usbReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -179,6 +183,7 @@ class UsbPrinterManager(private val context: Context) {
 
         currentConnection = connection
         claimedInterface = printerInterface
+        currentEndpointOut = endpointOut
 
         val displayName = device.productName ?: "Brother HL-5340D"
         _connectionState.value = PrinterConnectionState.Connected(
@@ -186,6 +191,60 @@ class UsbPrinterManager(private val context: Context) {
             endpointOut = endpointOut,
             endpointIn = endpointIn
         )
+    }
+
+    suspend fun sendData(data: ByteArray): Result<Unit> = withContext(Dispatchers.IO) {
+        val connection = currentConnection
+        val endpoint = currentEndpointOut
+
+        if (connection == null || endpoint == null) {
+            return@withContext Result.failure(IllegalStateException("Printer is not connected."))
+        }
+
+        var offset = 0
+        val chunkSize = 4096
+
+        while (offset < data.size) {
+            val length = minOf(chunkSize, data.size - offset)
+            val buffer = ByteArray(length)
+            System.arraycopy(data, offset, buffer, 0, length)
+
+            val bytesTransferred = connection.bulkTransfer(endpoint, buffer, length, 5000)
+            if (bytesTransferred < 0) {
+                return@withContext Result.failure(IOException("USB Bulk transfer failed at byte offset $offset"))
+            }
+            offset += bytesTransferred
+        }
+
+        Result.success(Unit)
+    }
+
+    suspend fun printTestPage(): Result<Unit> {
+        val pjlHeader = "\u001B%-12345X@PJL\r\n@PJL ENTER LANGUAGE = PCL\r\n"
+        val pclBody = buildString {
+            append("\u001BE")                      // PCL Reset
+            append("\u001B&l0O")                   // Portrait orientation
+            append("\u001B&l1X")                   // 1 Copy
+            append("\u001B(s0p12h0s0b4099T")        // Standard Courier font
+            append("\r\n\r\n")
+            append("========================================\r\n")
+            append("    BrotherPrint - Android OTG Test     \r\n")
+            append("========================================\r\n\r\n")
+            append("Printer: Brother HL-5340D\r\n")
+            append("Connection: USB Host OTG (Bulk-OUT)\r\n")
+            append("Protocol: PCL 5e / PJL\r\n")
+            append("Status: Communication Successful!\r\n\r\n")
+            append("If you are reading this page, direct\r\n")
+            append("printing from your Android phone to the\r\n")
+            append("HL-5340D laser printer is fully working.\r\n\r\n")
+            append("========================================\r\n")
+            append("\u000C")                      // Form feed (Eject page)
+            append("\u001BE")                      // PCL Reset
+        }
+        val pjlFooter = "\u001B%-12345X"
+
+        val fullJob = (pjlHeader + pclBody + pjlFooter).toByteArray(Charsets.US_ASCII)
+        return sendData(fullJob)
     }
 
     private fun disconnect() {
@@ -197,12 +256,12 @@ class UsbPrinterManager(private val context: Context) {
         } finally {
             currentConnection = null
             claimedInterface = null
+            currentEndpointOut = null
             _connectionState.value = PrinterConnectionState.Disconnected
         }
     }
 
     private fun isSupportedPrinter(device: UsbDevice): Boolean {
-        // Matches Brother Vendor ID (0x04F9) or standard USB Printer Class
         if (device.vendorId == BROTHER_VENDOR_ID) return true
 
         for (i in 0 until device.interfaceCount) {
@@ -220,7 +279,6 @@ class UsbPrinterManager(private val context: Context) {
                 return usbInterface
             }
         }
-        // Fallback to first interface if not strictly marked as Class 7
         return if (device.interfaceCount > 0) device.getInterface(0) else null
     }
 }

@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.brotherprint.usb.PrinterConnectionState
 import com.github.brotherprint.usb.UsbPrinterManager
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -27,6 +28,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 val connectionState by usbPrinterManager.connectionState.collectAsState()
+                val scope = rememberCoroutineScope()
+                var isPrinting by remember { mutableStateOf(false) }
+                var printResult by remember { mutableStateOf<String?>(null) }
 
                 Surface(
                     modifier = Modifier.fillMaxSize(),
@@ -34,8 +38,23 @@ class MainActivity : ComponentActivity() {
                 ) {
                     PrinterStatusScreen(
                         state = connectionState,
+                        isPrinting = isPrinting,
+                        printResult = printResult,
                         onScanClick = { usbPrinterManager.scanForPrinter() },
-                        onRequestPermissionClick = { usbPrinterManager.requestPermission() }
+                        onRequestPermissionClick = { usbPrinterManager.requestPermission() },
+                        onPrintTestClick = {
+                            scope.launch {
+                                isPrinting = true
+                                printResult = null
+                                val result = usbPrinterManager.printTestPage()
+                                isPrinting = false
+                                printResult = if (result.isSuccess) {
+                                    "Page sent! Check printer output."
+                                } else {
+                                    "Print failed: ${result.exceptionOrNull()?.message}"
+                                }
+                            }
+                        }
                     )
                 }
             }
@@ -56,8 +75,11 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun PrinterStatusScreen(
     state: PrinterConnectionState,
+    isPrinting: Boolean,
+    printResult: String?,
     onScanClick: () -> Unit,
-    onRequestPermissionClick: () -> Unit
+    onRequestPermissionClick: () -> Unit,
+    onPrintTestClick: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -161,6 +183,41 @@ fun PrinterStatusScreen(
                             text = "${state.deviceName}\nBulk-OUT endpoint active.",
                             textAlign = TextAlign.Center
                         )
+
+                        Spacer(modifier = Modifier.height(20.dp))
+
+                        if (isPrinting) {
+                            CircularProgressIndicator(modifier = Modifier.size(36.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "Streaming PCL data to printer...",
+                                fontSize = 14.sp
+                            )
+                        } else {
+                            Button(
+                                onClick = onPrintTestClick,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary
+                                )
+                            ) {
+                                Text("Print Test Page")
+                            }
+                        }
+
+                        printResult?.let { msg ->
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = msg,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = if (msg.startsWith("Page sent")) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.error
+                                },
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
 
                     is PrinterConnectionState.Error -> {
