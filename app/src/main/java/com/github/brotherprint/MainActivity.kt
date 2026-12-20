@@ -1,8 +1,10 @@
 package com.github.brotherprint
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
@@ -47,10 +49,16 @@ enum class PageRangeMode(val displayName: String) {
 class MainActivity : ComponentActivity() {
 
     private lateinit var usbPrinterManager: UsbPrinterManager
+    private val incomingUriState = mutableStateOf<Uri?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         usbPrinterManager = UsbPrinterManager(this)
+
+        // Handle file passed via Share or Open With on launch
+        extractUriFromIntent(intent)?.let {
+            incomingUriState.value = it
+        }
 
         setContent {
             MaterialTheme {
@@ -91,7 +99,6 @@ class MainActivity : ComponentActivity() {
                     labelColor = MaterialTheme.colorScheme.onSurface
                 )
 
-                // Compute selected target pages
                 val targetPageIndices = remember(pageRangeMode, customRangeText, currentPageIndex, totalPages) {
                     when (pageRangeMode) {
                         PageRangeMode.ALL -> (0 until totalPages).toList()
@@ -100,34 +107,47 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                // Ingestion helper
+                fun ingestUri(uri: Uri) {
+                    scope.launch {
+                        val name = getFileName(context, uri)
+                        val isPdfDoc = name.endsWith(".pdf", ignoreCase = true) ||
+                                context.contentResolver.getType(uri) == "application/pdf"
+
+                        val cachedFile = withContext(Dispatchers.IO) {
+                            val target = File(context.cacheDir, if (isPdfDoc) "temp_doc.pdf" else "temp_doc.txt")
+                            context.contentResolver.openInputStream(uri)?.use { input ->
+                                target.outputStream().use { output ->
+                                    input.copyTo(output)
+                                }
+                            }
+                            target
+                        }
+
+                        documentFile = cachedFile
+                        documentName = name
+                        isPdf = isPdfDoc
+                        currentPageIndex = 0
+                        pageRangeMode = PageRangeMode.ALL
+                        customRangeText = ""
+                        previewError = null
+                        documentPrintResult = null
+                    }
+                }
+
+                // In-App File Picker Launcher
                 val filePickerLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.OpenDocument()
                 ) { uri: Uri? ->
-                    uri?.let {
-                        scope.launch {
-                            val name = getFileName(context, it)
-                            val isPdfDoc = name.endsWith(".pdf", ignoreCase = true) ||
-                                    context.contentResolver.getType(it) == "application/pdf"
+                    uri?.let { ingestUri(it) }
+                }
 
-                            val cachedFile = withContext(Dispatchers.IO) {
-                                val target = File(context.cacheDir, if (isPdfDoc) "temp_doc.pdf" else "temp_doc.txt")
-                                context.contentResolver.openInputStream(it)?.use { input ->
-                                    target.outputStream().use { output ->
-                                        input.copyTo(output)
-                                    }
-                                }
-                                target
-                            }
-
-                            documentFile = cachedFile
-                            documentName = name
-                            isPdf = isPdfDoc
-                            currentPageIndex = 0
-                            pageRangeMode = PageRangeMode.ALL
-                            customRangeText = ""
-                            previewError = null
-                            documentPrintResult = null
-                        }
+                // Watch for shared incoming URIs from external apps
+                val sharedUri by incomingUriState
+                LaunchedEffect(sharedUri) {
+                    sharedUri?.let {
+                        ingestUri(it)
+                        incomingUriState.value = null
                     }
                 }
 
@@ -545,6 +565,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractUriFromIntent(intent)?.let {
+            incomingUriState.value = it
+        }
+    }
+
     override fun onStart() {
         super.onStart()
         usbPrinterManager.register()
@@ -553,6 +581,22 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         usbPrinterManager.unregister()
+    }
+
+    private fun extractUriFromIntent(intent: Intent?): Uri? {
+        if (intent == null) return null
+        return when (intent.action) {
+            Intent.ACTION_SEND -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                }
+            }
+            Intent.ACTION_VIEW -> intent.data
+            else -> null
+        }
     }
 
     private suspend fun printSelectedPages(
