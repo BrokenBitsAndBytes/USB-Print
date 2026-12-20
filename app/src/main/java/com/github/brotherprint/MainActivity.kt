@@ -60,8 +60,7 @@ class MainActivity : ComponentActivity() {
 
                 // Test Print State
                 var isPrintingTest by remember { mutableStateOf(false) }
-                testPrintResult = remember { mutableStateOf<String?>(null) }.value
-                var currentTestResult by remember { mutableStateOf<String?>(null) }
+                var testPrintResult by remember { mutableStateOf<String?>(null) }
 
                 // Document State
                 var documentFile by remember { mutableStateOf<File?>(null) }
@@ -191,16 +190,16 @@ class MainActivity : ComponentActivity() {
                         UsbStatusCard(
                             state = connectionState,
                             isPrintingTest = isPrintingTest,
-                            testPrintResult = currentTestResult,
+                            testPrintResult = testPrintResult,
                             onFindPrinterClick = { usbPrinterManager.scanForPrinter() },
                             onRequestPermissionClick = { usbPrinterManager.requestPermission() },
                             onPrintTestClick = {
                                 scope.launch {
                                     isPrintingTest = true
-                                    currentTestResult = null
+                                    testPrintResult = null
                                     val result = usbPrinterManager.printTestPage()
                                     isPrintingTest = false
-                                    currentTestResult = if (result.isSuccess) {
+                                    testPrintResult = if (result.isSuccess) {
                                         "Test page sent!"
                                     } else {
                                         "Error: ${result.exceptionOrNull()?.message}"
