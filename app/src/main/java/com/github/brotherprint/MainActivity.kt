@@ -36,26 +36,40 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    PrinterStatusScreen(
-                        state = connectionState,
-                        isPrinting = isPrinting,
-                        printResult = printResult,
-                        onScanClick = { usbPrinterManager.scanForPrinter() },
-                        onRequestPermissionClick = { usbPrinterManager.requestPermission() },
-                        onPrintTestClick = {
-                            scope.launch {
-                                isPrinting = true
-                                printResult = null
-                                val result = usbPrinterManager.printTestPage()
-                                isPrinting = false
-                                printResult = if (result.isSuccess) {
-                                    "Page sent! Check printer output."
-                                } else {
-                                    "Print failed: ${result.exceptionOrNull()?.message}"
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        PrinterStatusScreen(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(24.dp),
+                            state = connectionState,
+                            isPrinting = isPrinting,
+                            printResult = printResult,
+                            onScanClick = { usbPrinterManager.scanForPrinter() },
+                            onRequestPermissionClick = { usbPrinterManager.requestPermission() },
+                            onPrintTestClick = {
+                                scope.launch {
+                                    isPrinting = true
+                                    printResult = null
+                                    val result = usbPrinterManager.printTestPage()
+                                    isPrinting = false
+                                    printResult = if (result.isSuccess) {
+                                        "Page sent! Check printer output."
+                                    } else {
+                                        "Print failed: ${result.exceptionOrNull()?.message}"
+                                    }
                                 }
                             }
-                        }
-                    )
+                        )
+
+                        Text(
+                            text = "v${BuildConfig.VERSION_NAME}",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 16.dp)
+                        )
+                    }
                 }
             }
         }
@@ -74,6 +88,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun PrinterStatusScreen(
+    modifier: Modifier = Modifier,
     state: PrinterConnectionState,
     isPrinting: Boolean,
     printResult: String?,
@@ -82,9 +97,7 @@ fun PrinterStatusScreen(
     onPrintTestClick: () -> Unit
 ) {
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
+        modifier = modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
