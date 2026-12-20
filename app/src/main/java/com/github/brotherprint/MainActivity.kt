@@ -38,6 +38,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+enum class PageRangeMode(val displayName: String) {
+    ALL("All Pages"),
+    CURRENT("Current"),
+    CUSTOM("Custom")
+}
+
 class MainActivity : ComponentActivity() {
 
     private lateinit var usbPrinterManager: UsbPrinterManager
@@ -54,7 +60,8 @@ class MainActivity : ComponentActivity() {
 
                 // Test Print State
                 var isPrintingTest by remember { mutableStateOf(false) }
-                var testPrintResult by remember { mutableStateOf<String?>(null) }
+                testPrintResult = remember { mutableStateOf<String?>(null) }.value
+                var currentTestResult by remember { mutableStateOf<String?>(null) }
 
                 // Document State
                 var documentFile by remember { mutableStateOf<File?>(null) }
@@ -65,6 +72,10 @@ class MainActivity : ComponentActivity() {
                 var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
                 var isRenderingPreview by remember { mutableStateOf(false) }
                 var previewError by remember { mutableStateOf<String?>(null) }
+
+                // Page Range Selection State
+                var pageRangeMode by remember { mutableStateOf(PageRangeMode.ALL) }
+                var customRangeText by remember { mutableStateOf("") }
 
                 // Document Print Pipeline State
                 var isPrintingDocument by remember { mutableStateOf(false) }
@@ -80,6 +91,15 @@ class MainActivity : ComponentActivity() {
                     containerColor = MaterialTheme.colorScheme.surface,
                     labelColor = MaterialTheme.colorScheme.onSurface
                 )
+
+                // Compute selected target pages
+                val targetPageIndices = remember(pageRangeMode, customRangeText, currentPageIndex, totalPages) {
+                    when (pageRangeMode) {
+                        PageRangeMode.ALL -> (0 until totalPages).toList()
+                        PageRangeMode.CURRENT -> listOf(currentPageIndex)
+                        PageRangeMode.CUSTOM -> parsePageRange(customRangeText, totalPages)
+                    }
+                }
 
                 val filePickerLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.OpenDocument()
@@ -104,6 +124,8 @@ class MainActivity : ComponentActivity() {
                             documentName = name
                             isPdf = isPdfDoc
                             currentPageIndex = 0
+                            pageRangeMode = PageRangeMode.ALL
+                            customRangeText = ""
                             previewError = null
                             documentPrintResult = null
                         }
@@ -169,16 +191,16 @@ class MainActivity : ComponentActivity() {
                         UsbStatusCard(
                             state = connectionState,
                             isPrintingTest = isPrintingTest,
-                            testPrintResult = testPrintResult,
+                            testPrintResult = currentTestResult,
                             onFindPrinterClick = { usbPrinterManager.scanForPrinter() },
                             onRequestPermissionClick = { usbPrinterManager.requestPermission() },
                             onPrintTestClick = {
                                 scope.launch {
                                     isPrintingTest = true
-                                    testPrintResult = null
+                                    currentTestResult = null
                                     val result = usbPrinterManager.printTestPage()
                                     isPrintingTest = false
-                                    testPrintResult = if (result.isSuccess) {
+                                    currentTestResult = if (result.isSuccess) {
                                         "Test page sent!"
                                     } else {
                                         "Error: ${result.exceptionOrNull()?.message}"
@@ -337,6 +359,35 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
 
+                                    Spacer(modifier = Modifier.height(8.dp))
+
+                                    // Page Range Selection
+                                    Text("Pages to Print", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceEvenly
+                                    ) {
+                                        PageRangeMode.entries.forEach { mode ->
+                                            FilterChip(
+                                                selected = pageRangeMode == mode,
+                                                onClick = { pageRangeMode = mode },
+                                                label = { Text(mode.displayName, fontSize = 12.sp) },
+                                                colors = chipColors
+                                            )
+                                        }
+                                    }
+
+                                    if (pageRangeMode == PageRangeMode.CUSTOM) {
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        OutlinedTextField(
+                                            value = customRangeText,
+                                            onValueChange = { customRangeText = it },
+                                            label = { Text("Page numbers (e.g., 1-2, 4)") },
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+
                                     Spacer(modifier = Modifier.height(16.dp))
 
                                     // Live Document Preview Box
@@ -404,6 +455,7 @@ class MainActivity : ComponentActivity() {
 
                                     // Main Print Document Action
                                     val isConnected = connectionState is PrinterConnectionState.Connected
+                                    val printCount = targetPageIndices.size
 
                                     if (isPrintingDocument) {
                                         Column(
@@ -426,11 +478,11 @@ class MainActivity : ComponentActivity() {
                                                     isPrintingDocument = true
                                                     documentPrintResult = null
 
-                                                    val result = printFullDocument(
+                                                    val result = printSelectedPages(
                                                         file = fileToPrint,
                                                         isPdf = isPdf,
                                                         settings = printSettings,
-                                                        pagesCount = totalPages,
+                                                        pageIndices = targetPageIndices,
                                                         onProgress = { current, total ->
                                                             documentPrintProgress = "Streaming page $current of $total to printer..."
                                                         }
@@ -445,15 +497,21 @@ class MainActivity : ComponentActivity() {
                                                     }
                                                 }
                                             },
-                                            enabled = isConnected,
+                                            enabled = isConnected && printCount > 0,
                                             modifier = Modifier.fillMaxWidth(),
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = MaterialTheme.colorScheme.primary
                                             )
                                         ) {
                                             val copyText = if (printSettings.copies > 1) " × ${printSettings.copies}" else ""
+                                            val pagesLabel = when {
+                                                !isConnected -> "Connect Printer to Print"
+                                                printCount == 0 -> "No pages selected"
+                                                printCount == 1 -> "Print Page (${targetPageIndices.first() + 1}$copyText)"
+                                                else -> "Print Document ($printCount pages$copyText)"
+                                            }
                                             Text(
-                                                text = if (isConnected) "Print Document ($totalPages pages$copyText)" else "Connect Printer to Print",
+                                                text = pagesLabel,
                                                 fontSize = 15.sp,
                                                 fontWeight = FontWeight.SemiBold
                                             )
@@ -498,23 +556,21 @@ class MainActivity : ComponentActivity() {
         usbPrinterManager.unregister()
     }
 
-    private suspend fun printFullDocument(
+    private suspend fun printSelectedPages(
         file: File,
         isPdf: Boolean,
         settings: PrintSettings,
-        pagesCount: Int,
+        pageIndices: List<Int>,
         onProgress: (current: Int, total: Int) -> Unit
     ): Result<Unit> = withContext(Dispatchers.IO) {
         try {
-            // 1. Send Job Initialization Header (includes Duplex & Copies)
             val header = PclDriver.generateJobHeader(settings)
             val headerResult = usbPrinterManager.sendData(header)
             if (headerResult.isFailure) return@withContext headerResult
 
-            // 2. Stream Page by Page
             if (isPdf) {
-                for (pageIndex in 0 until pagesCount) {
-                    onProgress(pageIndex + 1, pagesCount)
+                for ((stepIndex, pageIndex) in pageIndices.withIndex()) {
+                    onProgress(stepIndex + 1, pageIndices.size)
 
                     val bitmap = DocumentRenderer.renderPdfPage(
                         file = file,
@@ -531,9 +587,10 @@ class MainActivity : ComponentActivity() {
                 }
             } else {
                 val text = file.readText()
-                val pages = DocumentRenderer.renderTextToPages(text, settings)
-                for ((index, bitmap) in pages.withIndex()) {
-                    onProgress(index + 1, pages.size)
+                val allPages = DocumentRenderer.renderTextToPages(text, settings)
+                for ((stepIndex, pageIndex) in pageIndices.withIndex()) {
+                    val bitmap = allPages.getOrNull(pageIndex) ?: continue
+                    onProgress(stepIndex + 1, pageIndices.size)
 
                     val monoPage = MonochromeConverter.toMonochrome1Bit(bitmap)
                     val rasterData = PclDriver.generatePageRaster(monoPage)
@@ -543,12 +600,40 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // 3. Send Job Footer
             val footer = PclDriver.generateJobFooter()
             usbPrinterManager.sendData(footer)
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    private fun parsePageRange(rangeStr: String, maxPages: Int): List<Int> {
+        val result = mutableSetOf<Int>()
+        val parts = rangeStr.split(",", " ")
+        for (part in parts) {
+            val trimmed = part.trim()
+            if (trimmed.isEmpty()) continue
+            if (trimmed.contains("-")) {
+                val bounds = trimmed.split("-")
+                if (bounds.size == 2) {
+                    val start = bounds[0].trim().toIntOrNull()
+                    val end = bounds[1].trim().toIntOrNull()
+                    if (start != null && end != null) {
+                        val s = maxOf(1, minOf(start, end))
+                        val e = minOf(maxPages, maxOf(start, end))
+                        for (p in s..e) {
+                            result.add(p - 1)
+                        }
+                    }
+                }
+            } else {
+                val page = trimmed.toIntOrNull()
+                if (page != null && page in 1..maxPages) {
+                    result.add(page - 1)
+                }
+            }
+        }
+        return result.sorted()
     }
 
     private fun getFileName(context: Context, uri: Uri): String {
