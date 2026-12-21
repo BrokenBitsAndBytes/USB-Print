@@ -1,4 +1,4 @@
-package com.github.brotherprint.renderer
+package com.github.usbprint.renderer
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -9,8 +9,8 @@ import android.os.ParcelFileDescriptor
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
-import com.github.brotherprint.model.PrintResolution
-import com.github.brotherprint.model.PrintSettings
+import com.github.usbprint.model.PrintResolution
+import com.github.usbprint.model.PrintSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File

@@ -19,5 +19,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "BrotherPrint"
+rootProject.name = "USBPrint"
 include(":app")

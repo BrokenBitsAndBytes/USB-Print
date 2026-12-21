@@ -1,4 +1,4 @@
-package com.github.brotherprint.renderer
+package com.github.usbprint.renderer
 
 import android.graphics.Bitmap
 import kotlin.math.roundToInt

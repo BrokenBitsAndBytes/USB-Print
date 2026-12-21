@@ -1,4 +1,4 @@
-package com.github.brotherprint.usb
+package com.github.usbprint.usb
 
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -39,7 +39,7 @@ sealed class PrinterConnectionState {
 class UsbPrinterManager(private val context: Context) {
 
     companion object {
-        private const val ACTION_USB_PERMISSION = "com.github.brotherprint.USB_PERMISSION"
+        private const val ACTION_USB_PERMISSION = "com.github.usbprint.USB_PERMISSION"
         const val BROTHER_VENDOR_ID = 0x04F9 // 1273 in decimal
     }
 

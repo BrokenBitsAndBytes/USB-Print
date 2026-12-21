@@ -1,4 +1,4 @@
-package com.github.brotherprint.model
+package com.github.usbprint.model
 
 enum class PaperSize(
     val displayName: String,

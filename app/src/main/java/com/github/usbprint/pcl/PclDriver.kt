@@ -1,8 +1,8 @@
-package com.github.brotherprint.pcl
+package com.github.usbprint.pcl
 
-import com.github.brotherprint.model.PaperSize
-import com.github.brotherprint.model.PrintSettings
-import com.github.brotherprint.renderer.MonochromePage
+import com.github.usbprint.model.PaperSize
+import com.github.usbprint.model.PrintSettings
+import com.github.usbprint.renderer.MonochromePage
 import java.io.ByteArrayOutputStream
 
 object PclDriver {

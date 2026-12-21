@@ -1,9 +1,9 @@
-package com.github.brotherprint.renderer
+package com.github.usbprint.renderer
 
 import android.graphics.Matrix
-import com.github.brotherprint.model.PageOrientation
-import com.github.brotherprint.model.PrintSettings
-import com.github.brotherprint.model.ScalePolicy
+import com.github.usbprint.model.PageOrientation
+import com.github.usbprint.model.PrintSettings
+import com.github.usbprint.model.ScalePolicy
 import kotlin.math.max
 import kotlin.math.min
 

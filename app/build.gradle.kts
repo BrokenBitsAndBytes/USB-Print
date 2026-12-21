@@ -8,11 +8,11 @@ plugins {
 }
 
 android {
-    namespace = "com.github.brotherprint"
+    namespace = "com.github.usbprint"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.github.brotherprint"
+        applicationId = "com.github.usbprint"
         minSdk = 26
         targetSdk = 34
         versionCode = runNumber
