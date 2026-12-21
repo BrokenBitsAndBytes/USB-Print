@@ -95,6 +95,7 @@ class MainActivity : ComponentActivity() {
                 var pageRangeMode by remember { mutableStateOf(PageRangeMode.ALL) }
                 var customRangeText by remember { mutableStateOf("") }
                 var showMoreOptions by remember { mutableStateOf(false) }
+                var isPaperDropdownExpanded by remember { mutableStateOf(false) }
 
                 // Document Print Pipeline & Cancellation State
                 var isPrintingDocument by remember { mutableStateOf(false) }
@@ -336,7 +337,6 @@ class MainActivity : ComponentActivity() {
 
                         // MAIN WORKSPACE
                         if (documentFile == null) {
-                            // Empty State: Two Symmetrical Ingestion Buttons
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(16.dp),
@@ -377,7 +377,6 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         } else {
-                            // PREVIEW-FIRST WORKSPACE
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(16.dp),
@@ -395,10 +394,7 @@ class MainActivity : ComponentActivity() {
                                             .padding(horizontal = 12.dp, vertical = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(
-                                            text = if (isPdf) "📄" else "📝",
-                                            fontSize = 16.sp
-                                        )
+                                        Text(text = if (isPdf) "📄" else "📝", fontSize = 16.sp)
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
                                             text = documentName ?: "Document",
@@ -496,7 +492,7 @@ class MainActivity : ComponentActivity() {
 
                                     Spacer(modifier = Modifier.height(10.dp))
 
-                                    // 4. QUICK TOGGLES (DIRECTLY BELOW PREVIEW)
+                                    // 4. QUICK TOGGLES
                                     // Row 1: Orientation
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -558,7 +554,6 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
 
-                                    // Binding options revealed when Duplex is ON
                                     AnimatedVisibility(visible = isDuplex) {
                                         Row(
                                             modifier = Modifier
@@ -611,20 +606,62 @@ class MainActivity : ComponentActivity() {
                                                 .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
                                                 .padding(10.dp)
                                         ) {
-                                            // Paper Size
+                                            // Paper Size Dropdown Menu
                                             Text("Paper Size", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                PaperSize.entries.forEach { size ->
-                                                    FilterChip(
-                                                        selected = printSettings.paperSize == size,
-                                                        onClick = { printSettings = printSettings.copy(paperSize = size) },
-                                                        label = { Text(size.name, fontSize = 11.sp) },
-                                                        colors = chipColors
-                                                    )
+                                            Spacer(modifier = Modifier.height(4.dp))
+
+                                            Box(modifier = Modifier.fillMaxWidth()) {
+                                                OutlinedCard(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clickable { isPaperDropdownExpanded = true },
+                                                    shape = RoundedCornerShape(8.dp)
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Text(
+                                                            text = printSettings.paperSize.displayName,
+                                                            fontSize = 13.sp,
+                                                            fontWeight = FontWeight.Medium
+                                                        )
+                                                        Text(
+                                                            text = if (isPaperDropdownExpanded) "▲" else "▼",
+                                                            fontSize = 11.sp,
+                                                            color = MaterialTheme.colorScheme.primary
+                                                        )
+                                                    }
+                                                }
+
+                                                DropdownMenu(
+                                                    expanded = isPaperDropdownExpanded,
+                                                    onDismissRequest = { isPaperDropdownExpanded = false },
+                                                    modifier = Modifier.fillMaxWidth(0.85f)
+                                                ) {
+                                                    PaperSize.entries.forEach { size ->
+                                                        DropdownMenuItem(
+                                                            text = {
+                                                                Text(
+                                                                    text = size.displayName,
+                                                                    fontSize = 13.sp,
+                                                                    fontWeight = if (printSettings.paperSize == size) FontWeight.Bold else FontWeight.Normal,
+                                                                    color = if (printSettings.paperSize == size) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                                                )
+                                                            },
+                                                            onClick = {
+                                                                printSettings = printSettings.copy(paperSize = size)
+                                                                isPaperDropdownExpanded = false
+                                                            }
+                                                        )
+                                                    }
                                                 }
                                             }
 
-                                            Spacer(modifier = Modifier.height(8.dp))
+                                            Spacer(modifier = Modifier.height(10.dp))
 
                                             // Pages to Print
                                             Text("Pages to Print", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -654,7 +691,7 @@ class MainActivity : ComponentActivity() {
 
                                     Spacer(modifier = Modifier.height(14.dp))
 
-                                    // 6. PERSISTENT ACTION BAR: COPIES + PRINT BUTTON
+                                    // 6. ACTION BAR: COPIES + PRINT BUTTON
                                     val isConnected = connectionState is PrinterConnectionState.Connected
                                     val printCount = targetPageIndices.size
 
@@ -691,7 +728,7 @@ class MainActivity : ComponentActivity() {
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
-                                            // Compact Copies Selector
+                                            // Copies Stepper
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 modifier = Modifier.background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp)).padding(horizontal = 4.dp, vertical = 2.dp)
