@@ -37,6 +37,7 @@ import com.github.brotherprint.renderer.WebPageConverter
 import com.github.brotherprint.usb.PrinterConnectionState
 import com.github.brotherprint.usb.UsbPrinterManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -88,10 +89,11 @@ class MainActivity : ComponentActivity() {
                 var pageRangeMode by remember { mutableStateOf(PageRangeMode.ALL) }
                 var customRangeText by remember { mutableStateOf("") }
 
-                // Document Print Pipeline State
+                // Document Print Pipeline & Cancellation State
                 var isPrintingDocument by remember { mutableStateOf(false) }
                 var documentPrintProgress by remember { mutableStateOf<String?>(null) }
                 var documentPrintResult by remember { mutableStateOf<String?>(null) }
+                var currentPrintJob by remember { mutableStateOf<Job?>(null) }
 
                 // Print Settings State
                 var printSettings by remember { mutableStateOf(PrintSettings()) }
@@ -186,6 +188,17 @@ class MainActivity : ComponentActivity() {
                     sharedUrl?.let {
                         ingestUrl(it)
                         incomingUrlState.value = null
+                    }
+                }
+
+                // Disconnect safety: abort in-flight job if cable is unplugged
+                LaunchedEffect(connectionState) {
+                    if (connectionState is PrinterConnectionState.Disconnected && isPrintingDocument) {
+                        currentPrintJob?.cancel()
+                        currentPrintJob = null
+                        isPrintingDocument = false
+                        documentPrintProgress = null
+                        documentPrintResult = "Printer was disconnected mid-job."
                     }
                 }
 
@@ -568,7 +581,7 @@ class MainActivity : ComponentActivity() {
 
                                     Spacer(modifier = Modifier.height(16.dp))
 
-                                    // Main Print Document Action
+                                    // Main Print Document Action & Emergency Cancel Button
                                     val isConnected = connectionState is PrinterConnectionState.Connected
                                     val printCount = targetPageIndices.size
 
@@ -584,12 +597,30 @@ class MainActivity : ComponentActivity() {
                                                 fontSize = 14.sp,
                                                 fontWeight = FontWeight.Medium
                                             )
+                                            Spacer(modifier = Modifier.height(12.dp))
+                                            OutlinedButton(
+                                                onClick = {
+                                                    currentPrintJob?.cancel()
+                                                    currentPrintJob = null
+                                                    scope.launch {
+                                                        usbPrinterManager.cancelJobAndReset()
+                                                    }
+                                                    isPrintingDocument = false
+                                                    documentPrintProgress = null
+                                                    documentPrintResult = "Print job cancelled."
+                                                },
+                                                colors = ButtonDefaults.outlinedButtonColors(
+                                                    contentColor = MaterialTheme.colorScheme.error
+                                                )
+                                            ) {
+                                                Text("Cancel Print")
+                                            }
                                         }
                                     } else {
                                         Button(
                                             onClick = {
                                                 val fileToPrint = documentFile ?: return@Button
-                                                scope.launch {
+                                                currentPrintJob = scope.launch {
                                                     isPrintingDocument = true
                                                     documentPrintResult = null
 
@@ -605,10 +636,16 @@ class MainActivity : ComponentActivity() {
 
                                                     isPrintingDocument = false
                                                     documentPrintProgress = null
+                                                    currentPrintJob = null
                                                     documentPrintResult = if (result.isSuccess) {
                                                         "Document sent! Check printer output."
                                                     } else {
-                                                        "Print failed: ${result.exceptionOrNull()?.message}"
+                                                        val err = result.exceptionOrNull()
+                                                        if (err is java.util.concurrent.CancellationException) {
+                                                            "Print job cancelled."
+                                                        } else {
+                                                            "Print failed: ${err?.message}"
+                                                        }
                                                     }
                                                 }
                                             },

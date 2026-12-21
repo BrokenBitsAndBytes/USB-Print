@@ -14,11 +14,14 @@ import android.hardware.usb.UsbManager
 import android.os.Build
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.util.concurrent.CancellationException
 
 sealed class PrinterConnectionState {
     object Disconnected : PrinterConnectionState()
@@ -198,25 +201,36 @@ class UsbPrinterManager(private val context: Context) {
         val endpoint = currentEndpointOut
 
         if (connection == null || endpoint == null) {
-            return@withContext Result.failure(IllegalStateException("Printer is not connected."))
+            return@withContext Result.failure(IllegalStateException("Printer is disconnected."))
         }
 
         var offset = 0
         val chunkSize = 4096
 
         while (offset < data.size) {
+            // Check for coroutine cancellation mid-stream
+            if (!currentCoroutineContext().isActive) {
+                return@withContext Result.failure(CancellationException("Print job cancelled."))
+            }
+
             val length = minOf(chunkSize, data.size - offset)
             val buffer = ByteArray(length)
             System.arraycopy(data, offset, buffer, 0, length)
 
             val bytesTransferred = connection.bulkTransfer(endpoint, buffer, length, 5000)
             if (bytesTransferred < 0) {
-                return@withContext Result.failure(IOException("USB Bulk transfer failed at byte offset $offset"))
+                return@withContext Result.failure(IOException("USB transfer interrupted. Check cable connection."))
             }
             offset += bytesTransferred
         }
 
         Result.success(Unit)
+    }
+
+    suspend fun cancelJobAndReset(): Result<Unit> = withContext(Dispatchers.IO) {
+        // Send PCL reset <ESC>E and Universal Exit Language sequence to flush the laser engine
+        val resetSequence = "\u001BE\u001B%-12345X".toByteArray(Charsets.US_ASCII)
+        sendData(resetSequence)
     }
 
     suspend fun printTestPage(): Result<Unit> {
