@@ -134,13 +134,6 @@ class MainActivity : ComponentActivity() {
                 // Print Settings State
                 var printSettings by remember { mutableStateOf(PrintSettings()) }
 
-                val chipColors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primary,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    labelColor = MaterialTheme.colorScheme.onSurface
-                )
-
                 val targetPageIndices = remember(pageRangeMode, customRangeText, currentPageIndex, totalPages) {
                     when (pageRangeMode) {
                         PageRangeMode.ALL -> (0 until totalPages).toList()
@@ -534,7 +527,7 @@ class MainActivity : ComponentActivity() {
 
                                     Spacer(modifier = Modifier.height(10.dp))
 
-                                    // CONNECTED SEGMENTED CONTROLS (Zero gap, symmetrical layout)
+                                    // CONNECTED SEGMENTED CONTROLS
                                     // Row 1: Orientation
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -692,21 +685,20 @@ class MainActivity : ComponentActivity() {
 
                                             Spacer(modifier = Modifier.height(10.dp))
 
-                                            // Pages to Print
+                                            // Pages to Print: Connected Segmented Control
                                             Text("Pages to Print", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                PageRangeMode.entries.forEach { mode ->
-                                                    FilterChip(
-                                                        selected = pageRangeMode == mode,
-                                                        onClick = { pageRangeMode = mode },
-                                                        label = { Text(mode.displayName, fontSize = 11.sp) },
-                                                        colors = chipColors
-                                                    )
-                                                }
-                                            }
+                                            Spacer(modifier = Modifier.height(4.dp))
+
+                                            ConnectedSegmentedControl(
+                                                items = PageRangeMode.entries,
+                                                selectedItem = pageRangeMode,
+                                                onItemSelected = { pageRangeMode = it },
+                                                label = { it.displayName },
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
 
                                             if (pageRangeMode == PageRangeMode.CUSTOM) {
-                                                Spacer(modifier = Modifier.height(4.dp))
+                                                Spacer(modifier = Modifier.height(6.dp))
                                                 OutlinedTextField(
                                                     value = customRangeText,
                                                     onValueChange = { customRangeText = it },
@@ -720,7 +712,7 @@ class MainActivity : ComponentActivity() {
 
                                     Spacer(modifier = Modifier.height(14.dp))
 
-                                    // Action Bar: Copies + PRINT Button (With Iconography)
+                                    // Action Bar: Copies + PRINT Button
                                     val isConnected = connectionState is PrinterConnectionState.Connected
                                     val printCount = targetPageIndices.size
 
@@ -796,7 +788,7 @@ class MainActivity : ComponentActivity() {
 
                                             Spacer(modifier = Modifier.width(12.dp))
 
-                                            // The PRINT Button with Iconography
+                                            // The PRINT Button with single-line guarantee
                                             Button(
                                                 onClick = {
                                                     val fileToPrint = documentFile ?: return@Button
@@ -838,15 +830,17 @@ class MainActivity : ComponentActivity() {
                                             ) {
                                                 val copyText = if (printSettings.copies > 1) " × ${printSettings.copies}" else ""
                                                 val label = when {
-                                                    !isConnected -> "🔌 Connect Printer to Print"
+                                                    !isConnected -> "🔌 Connect Printer"
                                                     printCount == 0 -> "No Pages"
                                                     printCount == 1 -> "🖨️  PRINT$copyText"
                                                     else -> "🖨️  PRINT ($printCount pgs$copyText)"
                                                 }
                                                 Text(
                                                     text = label,
-                                                    fontSize = 14.sp,
-                                                    fontWeight = FontWeight.Bold
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                             }
                                         }
