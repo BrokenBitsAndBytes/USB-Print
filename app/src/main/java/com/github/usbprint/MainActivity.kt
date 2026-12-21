@@ -26,7 +26,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -540,32 +539,49 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
 
-                                    // Row 3: Sides (Duplex)
+                                    // Row 3: Duplex Toggle with Progressive Disclosure
+                                    val isDuplex = printSettings.duplex != DuplexMode.SIMPLEX
+
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text("Sides", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(76.dp))
-                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            FilterChip(
-                                                selected = printSettings.duplex == DuplexMode.SIMPLEX,
-                                                onClick = { printSettings = printSettings.copy(duplex = DuplexMode.SIMPLEX) },
-                                                label = { Text("1-Sided", fontSize = 11.sp) },
-                                                colors = chipColors
-                                            )
-                                            FilterChip(
-                                                selected = printSettings.duplex == DuplexMode.DUPLEX_LONG_EDGE,
-                                                onClick = { printSettings = printSettings.copy(duplex = DuplexMode.DUPLEX_LONG_EDGE) },
-                                                label = { Text("Long Edge", fontSize = 11.sp) },
-                                                colors = chipColors
-                                            )
-                                            FilterChip(
-                                                selected = printSettings.duplex == DuplexMode.DUPLEX_SHORT_EDGE,
-                                                onClick = { printSettings = printSettings.copy(duplex = DuplexMode.DUPLEX_SHORT_EDGE) },
-                                                label = { Text("Short Edge", fontSize = 11.sp) },
-                                                colors = chipColors
-                                            )
+                                        Text("Duplex", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(76.dp))
+                                        Switch(
+                                            checked = isDuplex,
+                                            onCheckedChange = { checked ->
+                                                printSettings = printSettings.copy(
+                                                    duplex = if (checked) DuplexMode.DUPLEX_LONG_EDGE else DuplexMode.SIMPLEX
+                                                )
+                                            }
+                                        )
+                                    }
+
+                                    // Binding options revealed when Duplex is ON
+                                    AnimatedVisibility(visible = isDuplex) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(top = 4.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text("Binding", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(76.dp))
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                FilterChip(
+                                                    selected = printSettings.duplex == DuplexMode.DUPLEX_LONG_EDGE,
+                                                    onClick = { printSettings = printSettings.copy(duplex = DuplexMode.DUPLEX_LONG_EDGE) },
+                                                    label = { Text("Long Edge", fontSize = 11.sp) },
+                                                    colors = chipColors
+                                                )
+                                                FilterChip(
+                                                    selected = printSettings.duplex == DuplexMode.DUPLEX_SHORT_EDGE,
+                                                    onClick = { printSettings = printSettings.copy(duplex = DuplexMode.DUPLEX_SHORT_EDGE) },
+                                                    label = { Text("Short Edge", fontSize = 11.sp) },
+                                                    colors = chipColors
+                                                )
+                                            }
                                         }
                                     }
 
