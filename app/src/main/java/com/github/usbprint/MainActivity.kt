@@ -16,6 +16,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -67,7 +68,34 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent)
 
         setContent {
-            MaterialTheme {
+            val darkTheme = isSystemInDarkTheme()
+            val colorScheme = if (darkTheme) {
+                darkColorScheme(
+                    primary = Color(0xFFA5B4FC), // Indigo 300
+                    onPrimary = Color(0xFF1E1B4B),
+                    primaryContainer = Color(0xFF3730A3),
+                    onPrimaryContainer = Color(0xFFE0E7FF),
+                    background = Color(0xFF0F172A), // Slate 900
+                    surface = Color(0xFF1E293B),    // Slate 800
+                    surfaceVariant = Color(0xFF334155),
+                    onSurface = Color(0xFFF8FAFC),
+                    onSurfaceVariant = Color(0xFF94A3B8)
+                )
+            } else {
+                lightColorScheme(
+                    primary = Color(0xFF4F46E5), // Indigo 600
+                    onPrimary = Color.White,
+                    primaryContainer = Color(0xFFE0E7FF),
+                    onPrimaryContainer = Color(0xFF1E1B4B),
+                    background = Color(0xFFF8FAFC),
+                    surface = Color.White,
+                    surfaceVariant = Color(0xFFF1F5F9),
+                    onSurface = Color(0xFF0F172A),
+                    onSurfaceVariant = Color(0xFF64748B)
+                )
+            }
+
+            MaterialTheme(colorScheme = colorScheme) {
                 val connectionState by usbPrinterManager.connectionState.collectAsState()
                 val scope = rememberCoroutineScope()
                 val context = LocalContext.current
@@ -296,7 +324,7 @@ class MainActivity : ComponentActivity() {
                             .padding(horizontal = 16.dp, vertical = 20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        // App Title & Tagline
+                        // Header
                         Text(
                             text = "USB Print",
                             fontSize = 28.sp,
@@ -311,7 +339,7 @@ class MainActivity : ComponentActivity() {
 
                         Spacer(modifier = Modifier.height(14.dp))
 
-                        // Compact Printer Status Header
+                        // Compact Status Badge
                         CompactPrinterStatus(
                             state = connectionState,
                             isPrintingTest = isPrintingTest,
@@ -335,7 +363,7 @@ class MainActivity : ComponentActivity() {
 
                         Spacer(modifier = Modifier.height(16.dp))
 
-                        // MAIN WORKSPACE
+                        // Empty State
                         if (documentFile == null) {
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
@@ -377,16 +405,18 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         } else {
+                            // Document Workspace
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                             ) {
                                 Column(
                                     modifier = Modifier.padding(14.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    // 1. Document Title Bar with Dismiss [✕]
+                                    // Title Bar with Clear Button
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -418,12 +448,15 @@ class MainActivity : ComponentActivity() {
 
                                     Spacer(modifier = Modifier.height(12.dp))
 
-                                    // 2. LIVE PREVIEW (TOP & CENTER)
+                                    // LIVE PREVIEW (Paper Sheet stays crisp white in dark/light mode)
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(290.dp)
-                                            .background(Color(0xFFE2E2E2), RoundedCornerShape(10.dp))
+                                            .background(
+                                                if (darkTheme) Color(0xFF0F172A) else Color(0xFFE2E2E2),
+                                                RoundedCornerShape(10.dp)
+                                            )
                                             .padding(8.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -457,42 +490,51 @@ class MainActivity : ComponentActivity() {
 
                                     Spacer(modifier = Modifier.height(8.dp))
 
-                                    // 3. Page Navigation Bar
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.Center,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        OutlinedButton(
-                                            onClick = { if (currentPageIndex > 0) currentPageIndex-- },
-                                            enabled = currentPageIndex > 0 && !isPrintingDocument,
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                                    // Smart Page Navigation (Arrows hidden if only 1 page!)
+                                    if (totalPages > 1) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center,
+                                            modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            Text("◀", fontSize = 12.sp)
+                                            OutlinedButton(
+                                                onClick = { if (currentPageIndex > 0) currentPageIndex-- },
+                                                enabled = currentPageIndex > 0 && !isPrintingDocument,
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                                            ) {
+                                                Text("◀", fontSize = 12.sp)
+                                            }
+
+                                            Spacer(modifier = Modifier.width(14.dp))
+
+                                            Text(
+                                                text = "Page ${currentPageIndex + 1} of $totalPages",
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Medium
+                                            )
+
+                                            Spacer(modifier = Modifier.width(14.dp))
+
+                                            OutlinedButton(
+                                                onClick = { if (currentPageIndex < totalPages - 1) currentPageIndex++ },
+                                                enabled = currentPageIndex < totalPages - 1 && !isPrintingDocument,
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                                            ) {
+                                                Text("▶", fontSize = 12.sp)
+                                            }
                                         }
-
-                                        Spacer(modifier = Modifier.width(14.dp))
-
+                                    } else {
                                         Text(
-                                            text = "Page ${currentPageIndex + 1} of $totalPages",
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Medium
+                                            text = "1 Page",
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(vertical = 4.dp)
                                         )
-
-                                        Spacer(modifier = Modifier.width(14.dp))
-
-                                        OutlinedButton(
-                                            onClick = { if (currentPageIndex < totalPages - 1) currentPageIndex++ },
-                                            enabled = currentPageIndex < totalPages - 1 && !isPrintingDocument,
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                                        ) {
-                                            Text("▶", fontSize = 12.sp)
-                                        }
                                     }
 
                                     Spacer(modifier = Modifier.height(10.dp))
 
-                                    // 4. QUICK TOGGLES
+                                    // CONNECTED SEGMENTED CONTROLS (Zero gap, symmetrical layout)
                                     // Row 1: Orientation
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -500,17 +542,16 @@ class MainActivity : ComponentActivity() {
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text("Orientation", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(76.dp))
-                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            PageOrientation.entries.forEach { orientation ->
-                                                FilterChip(
-                                                    selected = printSettings.orientation == orientation,
-                                                    onClick = { printSettings = printSettings.copy(orientation = orientation) },
-                                                    label = { Text(orientation.name.lowercase().replaceFirstChar { it.uppercase() }, fontSize = 11.sp) },
-                                                    colors = chipColors
-                                                )
-                                            }
-                                        }
+                                        ConnectedSegmentedControl(
+                                            items = PageOrientation.entries,
+                                            selectedItem = printSettings.orientation,
+                                            onItemSelected = { printSettings = printSettings.copy(orientation = it) },
+                                            label = { it.name.lowercase().replaceFirstChar { char -> char.uppercase() } },
+                                            modifier = Modifier.weight(1f)
+                                        )
                                     }
+
+                                    Spacer(modifier = Modifier.height(8.dp))
 
                                     // Row 2: Scaling
                                     Row(
@@ -519,23 +560,18 @@ class MainActivity : ComponentActivity() {
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text("Scaling", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(76.dp))
-                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            FilterChip(
-                                                selected = printSettings.scalePolicy == ScalePolicy.FIT_PAGE,
-                                                onClick = { printSettings = printSettings.copy(scalePolicy = ScalePolicy.FIT_PAGE) },
-                                                label = { Text("Fit Page", fontSize = 11.sp) },
-                                                colors = chipColors
-                                            )
-                                            FilterChip(
-                                                selected = printSettings.scalePolicy == ScalePolicy.FILL_PAGE,
-                                                onClick = { printSettings = printSettings.copy(scalePolicy = ScalePolicy.FILL_PAGE) },
-                                                label = { Text("Fill Paper", fontSize = 11.sp) },
-                                                colors = chipColors
-                                            )
-                                        }
+                                        ConnectedSegmentedControl(
+                                            items = listOf(ScalePolicy.FIT_PAGE, ScalePolicy.FILL_PAGE),
+                                            selectedItem = printSettings.scalePolicy,
+                                            onItemSelected = { printSettings = printSettings.copy(scalePolicy = it) },
+                                            label = { if (it == ScalePolicy.FIT_PAGE) "Fit Page" else "Fill Paper" },
+                                            modifier = Modifier.weight(1f)
+                                        )
                                     }
 
-                                    // Row 3: Duplex Toggle with Progressive Disclosure
+                                    Spacer(modifier = Modifier.height(8.dp))
+
+                                    // Row 3: Duplex Toggle with Progressive Binding
                                     val isDuplex = printSettings.duplex != DuplexMode.SIMPLEX
 
                                     Row(
@@ -563,26 +599,19 @@ class MainActivity : ComponentActivity() {
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Text("Binding", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(76.dp))
-                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                FilterChip(
-                                                    selected = printSettings.duplex == DuplexMode.DUPLEX_LONG_EDGE,
-                                                    onClick = { printSettings = printSettings.copy(duplex = DuplexMode.DUPLEX_LONG_EDGE) },
-                                                    label = { Text("Long Edge", fontSize = 11.sp) },
-                                                    colors = chipColors
-                                                )
-                                                FilterChip(
-                                                    selected = printSettings.duplex == DuplexMode.DUPLEX_SHORT_EDGE,
-                                                    onClick = { printSettings = printSettings.copy(duplex = DuplexMode.DUPLEX_SHORT_EDGE) },
-                                                    label = { Text("Short Edge", fontSize = 11.sp) },
-                                                    colors = chipColors
-                                                )
-                                            }
+                                            ConnectedSegmentedControl(
+                                                items = listOf(DuplexMode.DUPLEX_LONG_EDGE, DuplexMode.DUPLEX_SHORT_EDGE),
+                                                selectedItem = if (printSettings.duplex == DuplexMode.DUPLEX_SHORT_EDGE) DuplexMode.DUPLEX_SHORT_EDGE else DuplexMode.DUPLEX_LONG_EDGE,
+                                                onItemSelected = { printSettings = printSettings.copy(duplex = it) },
+                                                label = { if (it == DuplexMode.DUPLEX_LONG_EDGE) "Long Edge" else "Short Edge" },
+                                                modifier = Modifier.weight(1f)
+                                            )
                                         }
                                     }
 
                                     Spacer(modifier = Modifier.height(6.dp))
 
-                                    // 5. COLLAPSIBLE ACCORDION: MORE OPTIONS
+                                    // Collapsible Accordion: More Options
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -691,7 +720,7 @@ class MainActivity : ComponentActivity() {
 
                                     Spacer(modifier = Modifier.height(14.dp))
 
-                                    // 6. ACTION BAR: COPIES + PRINT BUTTON
+                                    // Action Bar: Copies + PRINT Button (With Iconography)
                                     val isConnected = connectionState is PrinterConnectionState.Connected
                                     val printCount = targetPageIndices.size
 
@@ -731,7 +760,9 @@ class MainActivity : ComponentActivity() {
                                             // Copies Stepper
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                modifier = Modifier.background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp)).padding(horizontal = 4.dp, vertical = 2.dp)
+                                                modifier = Modifier
+                                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                                                    .padding(horizontal = 4.dp, vertical = 2.dp)
                                             ) {
                                                 Text(
                                                     text = "−",
@@ -765,7 +796,7 @@ class MainActivity : ComponentActivity() {
 
                                             Spacer(modifier = Modifier.width(12.dp))
 
-                                            // THE "PRINT" BUTTON
+                                            // The PRINT Button with Iconography
                                             Button(
                                                 onClick = {
                                                     val fileToPrint = documentFile ?: return@Button
@@ -799,20 +830,22 @@ class MainActivity : ComponentActivity() {
                                                     }
                                                 },
                                                 enabled = isConnected && printCount > 0,
-                                                modifier = Modifier.weight(1f).height(46.dp),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(46.dp),
                                                 shape = RoundedCornerShape(10.dp),
                                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                                             ) {
                                                 val copyText = if (printSettings.copies > 1) " × ${printSettings.copies}" else ""
                                                 val label = when {
-                                                    !isConnected -> "Connect Printer"
+                                                    !isConnected -> "🔌 Connect Printer to Print"
                                                     printCount == 0 -> "No Pages"
-                                                    printCount == 1 -> "PRINT$copyText"
-                                                    else -> "PRINT ($printCount pgs$copyText)"
+                                                    printCount == 1 -> "🖨️  PRINT$copyText"
+                                                    else -> "🖨️  PRINT ($printCount pgs$copyText)"
                                                 }
                                                 Text(
                                                     text = label,
-                                                    fontSize = 15.sp,
+                                                    fontSize = 14.sp,
                                                     fontWeight = FontWeight.Bold
                                                 )
                                             }
@@ -835,7 +868,7 @@ class MainActivity : ComponentActivity() {
 
                         Spacer(modifier = Modifier.height(20.dp))
 
-                        // Subtle Version Watermark
+                        // Version Watermark
                         Text(
                             text = "v${BuildConfig.VERSION_NAME}",
                             fontSize = 12.sp,
@@ -992,6 +1025,50 @@ class MainActivity : ComponentActivity() {
             }
         }
         return name
+    }
+}
+
+/**
+ * Modern connected segmented pill control for symmetrical option selection.
+ */
+@Composable
+fun <T> ConnectedSegmentedControl(
+    items: List<T>,
+    selectedItem: T,
+    onItemSelected: (T) -> Unit,
+    label: (T) -> String,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .height(34.dp)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+            .padding(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        items.forEach { item ->
+            val isSelected = item == selectedItem
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(
+                        if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent
+                    )
+                    .clickable { onItemSelected(item) },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label(item),
+                    fontSize = 11.sp,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+        }
     }
 }
 
