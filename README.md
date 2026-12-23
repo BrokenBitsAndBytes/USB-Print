@@ -1,4 +1,8 @@
-# USB Print 🖨️📱
+# USB Print
+
+<p align="center">
+  <img src="docs/hero.png" width="450" alt="USB Print Overview" />
+</p>
 
 **USB Print** is a native Android application designed for direct, offline USB-OTG printing to PCL monochrome laser printers without requiring Wi-Fi, a local network, or a computer.
 
